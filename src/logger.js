@@ -3,7 +3,7 @@ function printNotice(record) {
 
   console.log(
     `[${firedAt} ms] ${record.id} (${record.kind}) ` +
-    `scheduled: ${record.scheduledAt} ms | drift: ${record.drift} ms`
+    `programado: ${record.scheduledAt} ms | ddrift ${record.drift} ms`
   );
 }
 
@@ -12,22 +12,22 @@ function printHeader(style) {
 }
 
 function printLog(style, log) {
-  console.log(`\n--- LOG (${style}): ${log.length} notices ---`);
+  console.log(`\n--- BITACORA (${style}): ${log.length} Avisos ---`);
   console.table(log);
 }
 
 function printAnalysis(style, analysis) {
-  console.log(`\n=== ANALYSIS (${style}) ===`);
-  console.log(`\n[reduce] Average drift: ${analysis.averageDrift.toFixed(2)} ms`);
-  console.log(`\n[filter+map] Notices above ${analysis.threshold} ms:`);
+  console.log(`\n=== ANALISIS (${style}) ===`);
+  console.log(`\n[reduce] Desviacion Promedio: ${analysis.averageDrift.toFixed(2)} ms`);
+  console.log(`\n[filter+map] Avisos encima de${analysis.threshold} ms:`);
   console.log(analysis.flaggedIds.length ? `  ${analysis.flaggedIds.join(', ')}` : '  (none)');
-  console.log('\n[find] First notice fired out of order:');
+  console.log('\n[find] Primer aviso ejecutado despues de otro programado mas tarde:');
 
   if (analysis.outOfOrder) {
     const { id, scheduledAt, firedAt } = analysis.outOfOrder;
-    console.log(`  ${id} -> scheduled for ${scheduledAt} ms, fired at ${firedAt} ms`);
+    console.log(`  ${id} -> Programado para ${scheduledAt} ms, Corrido a los ${firedAt} ms`);
   } else {
-    console.log('  (none)');
+    console.log('  (Nada)');
   }
 }
 

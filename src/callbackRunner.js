@@ -12,7 +12,7 @@ function run(done) {
     printNotice(record);
   };
 
-  printHeader('nested callbacks');
+  printHeader('Callbacks anidados');
 
   notifyWithCallback(NOTICES[0], startedAt, (error, record) => {
     if (error) return done(error);
@@ -52,7 +52,7 @@ function run(done) {
 if (require.main === module) {
   run((error, log) => {
     if (error) return console.error(error.message);
-    printLog('nested callbacks', log);
-    printAnalysis('nested callbacks', new NoticeAnalyzer(log).summary());
+    printLog('Callbacks anidados', log);
+    printAnalysis('Callbacks anidados', new NoticeAnalyzer(log).summary());
   });
 }

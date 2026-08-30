@@ -5,7 +5,7 @@ const { NoticeAnalyzer } = require('./analytics');
 
 function validate(record) {
   if (record.drift > CRITICAL_DRIFT_MS) {
-    throw new Error(`Critical drift on ${record.id}: ${record.drift} ms`);
+    throw new Error(`Desviacion critiica en  ${record.id}: ${record.drift} ms`);
   }
 
   return record;
@@ -31,11 +31,11 @@ function runWithoutCatch() {
   const log = [];
   const startedAt = Date.now();
 
-  printHeader('edge case: unhandled rejection');
+  printHeader('caso limite: rechazo no capturado');
 
   // Observador de laboratorio: sin el, Node termina el proceso y no alcanzamos a inspeccionar el log
-  process.on('unhandledRejection', (error) => {
-    console.log(`\nUnhandled rejection: ${error.message}`);
+    process.on('unhandledRejection', (error) => {
+    console.log(`\nRechazo no capturado: ${error.message}`);
     printLog('truncated', log);
     printAnalysis('truncated log', new NoticeAnalyzer(log).summary());
     process.exit(1);
@@ -48,13 +48,13 @@ function runWithCatch() {
   const log = [];
   const startedAt = Date.now();
 
-  printHeader('control: same chain with catch');
+  printHeader('control: misma cadena con catch');
 
   return buildChain(log, startedAt)
-    .catch((error) => console.log(`\nCaught: ${error.message}`))
+    .catch((error) => console.log(`\nCapturado: ${error.message}`))
     .then(() => {
-      printLog('truncated', log);
-      printAnalysis('truncated log', new NoticeAnalyzer(log).summary());
+      printLog('Truncado', log);
+      printAnalysis('Bitacora truncada', new NoticeAnalyzer(log).summary());
     });
 }
 

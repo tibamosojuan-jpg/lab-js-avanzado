@@ -18,7 +18,7 @@ class NoticeAnalyzer {
     if (this.log.length === 0) return 0;
 
     const total = this.log.reduce(
-      (sum, record) => sum + (record.firedAt - record.scheduledAt),
+      (sum, record) => sum + record.drift,
       0
     );
 

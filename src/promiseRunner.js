@@ -12,7 +12,7 @@ function run() {
     printNotice(record);
   };
 
-  printHeader('chained promises');
+  printHeader('Promesas encadenadas');
 
   return notifyWithPromise(NOTICES[0], startedAt)
     .then((record) => register(record))
@@ -39,7 +39,7 @@ function run() {
 
 if (require.main === module) {
   run().then((log) => {
-    printLog('chained promises', log);
-    printAnalysis('chained promises', new NoticeAnalyzer(log).summary());
+    printLog('Promesas encadenadas', log);
+    printAnalysis('Promesas encadenadas', new NoticeAnalyzer(log).summary());
   });
 }

@@ -1,8 +1,8 @@
-%=======================================================================
+%==========================================================
 %  Laboratorio: JavaScript Avanzado
 %  Informe en formato IEEE
 %  Universidad de San Buenaventura - Facultad de Ingenieria
-%=======================================================================
+%===========================================================
 \documentclass[conference]{IEEEtran}
 
 \usepackage[spanish,es-tabla,es-noquoting]{babel}
@@ -48,8 +48,8 @@
 mediante un simulador de avisos implementado en tres estilos}
 
 \author{
-\IEEEauthorblockN{Juan Esteban}
-\IEEEauthorblockA{Facultad de Ingeniería\\
+\IEEEauthorblockN{Juan Esteban Tibamoso Sanchez - 30000131944}
+\IEEEauthorblockA{Facultad de Ingeniería - Ingenieria Multimedia\\
 Universidad de San Buenaventura\\
 Bogotá, Colombia}
 }
@@ -76,7 +76,7 @@ JavaScript, event loop, asincronía, promesas, cola de macrotareas, cola
 de microtareas, programación funcional.
 \end{IEEEkeywords}
 
-%=======================================================================
+%=========================================================
 \section{Introducción}
 
 JavaScript ejecuta el código de usuario sobre un único hilo. La
@@ -87,7 +87,11 @@ predecir el orden en que un programa asincrónico produce sus resultados,
 y ese fue el propósito del laboratorio: no escribir código que funcione,
 sino explicar por qué funciona como lo hace.
 
-%=======================================================================
+El código fuente completo de las tres implementaciones y del caso límite
+se encuentra disponible en el repositorio
+\url{https://github.com/tibamosojuan-jpg/lab-js-avanzado}.
+
+%==========================================================
 \section{Objetivos}
 
 \subsection{Objetivo general}
@@ -118,7 +122,7 @@ comportamiento medido.
         una recomendación para desarrollo de backend.
 \end{enumerate}
 
-%=======================================================================
+%=========================================================
 \section{Marco teórico}
 
 \subsection{Modelo de ejecución}
@@ -173,7 +177,7 @@ cualquier tipo y \texttt{find} un único elemento o \texttt{undefined}.
 \texttt{forEach}, en cambio, devuelve \texttt{undefined} y existe
 únicamente para producir efectos colaterales.
 
-%=======================================================================
+%=========================================================
 \section{Metodología}
 
 \subsection{Modelo de datos}
@@ -243,7 +247,7 @@ function notifyWithPromise(notice, startedAt) {
 }
 \end{lstlisting}
 
-%=======================================================================
+%========================================================
 \section{Comparación técnica de los tres estilos}
 
 \subsection{Legibilidad}
@@ -280,7 +284,7 @@ emiten múltiples veces, caso que las promesas no modelan por resolver una
 sola vez. Y las promesas explícitas resultan preferibles cuando se
 requiere concurrencia mediante combinadores como \texttt{Promise.all}.
 
-%=======================================================================
+%=========================================================
 \section{Predicción y reconciliación}
 
 \subsection{Predicción}
@@ -337,7 +341,7 @@ determina el encadenamiento y no el instante solicitado.
 
 La simultaneidad anticipada por el enunciado se observa con claridad. En
 la versión con callbacks los avisos 1, 2 y 3 aparecieron a los 306, 315 y
-318~ms, separados por tres milisegundos entre sí, y los avisos 4, 5 y 6 a
+318~ms, separados por menos de diez milisegundos entre sí, y los avisos 4, 5 y 6 a
 los 505, 513 y 521~ms. La causa es que los avisos 2, 3 y 6 tenían
 instantes ya transcurridos y por tanto espera calculada de cero.
 
@@ -365,7 +369,7 @@ concurrente mediante \texttt{Promise.all} todos partirían desde $t_0$, el
 orden sería 6, 2, 3, 1, 4, 5, 7, 8 y la desviación resultaría nula en los
 ocho casos.
 
-%=======================================================================
+%====================================================
 \section{Procesamiento funcional del registro}
 
 El procesamiento se encapsuló en la clase \texttt{NoticeAnalyzer}, que
@@ -381,8 +385,7 @@ averageDrift() {
   if (this.log.length === 0) return 0;
 
   const total = this.log.reduce(
-    (sum, record) =>
-      sum + (record.firedAt - record.scheduledAt), 0);
+    (sum, record) => sum + record.drift, 0);
 
   return total / this.log.length;
 }
@@ -435,7 +438,7 @@ seleccionados sin descartar ninguno. Se eligió \texttt{find} sobre
 Ninguno de los métodos muta el arreglo original, propiedad relevante
 porque el mismo registro se procesa tres veces con criterios distintos.
 
-%=======================================================================
+%===============================================
 \section{Caso límite: excepción no capturada}
 
 \subsection{Diseño}
@@ -449,7 +452,7 @@ deliberadamente sin \texttt{.catch}.
 function validate(record) {
   if (record.drift > CRITICAL_DRIFT_MS) {
     throw new Error(
-      'Critical drift on ' + record.id);
+      `Desviacion critica en ${record.id}: ${record.drift} ms`);
   }
 
   return record;
@@ -475,7 +478,7 @@ llegarían a programarse, porque sus llamadas a \texttt{setTimeout}
 residen dentro de \texttt{.then} cuyo cuerpo jamás se ejecuta.
 
 La ejecución confirmó la predicción. La cadena se interrumpió en el
-aviso~6, con una desviación medida de 497~ms sobre el máximo permitido de
+aviso~6, con una desviación medida de 498~ms sobre el máximo permitido de
 300~ms, y el registro quedó con seis de ocho entradas.
 
 \begin{table}[htbp]
@@ -526,32 +529,36 @@ con \texttt{.catch}: el truncamiento es idéntico, pero el proceso
 sobrevive y puede reportar el fallo. El \texttt{.catch} no evita la
 interrupción; convierte un fallo silencioso en uno observable.
 
-%=======================================================================
+%=================================================
 \section{Diagrama del modelo de ejecución}
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=\columnwidth]{diagrama.png}
-\caption{Pila de ejecución, cola de macrotareas y cola de microtareas
-durante la ruptura de la cadena.}
-\label{fig:diagrama}
+\includegraphics[width=\columnwidth]{Diagrama.png}
+\caption{Modelo de ejecución del caso límite: pila, cola de macrotareas y
+cola de microtareas durante la ruptura de la cadena en el aviso~6.}
+\label{fig:Diagrama}
 \end{figure}
 
-La Figura~\ref{fig:diagrama} corresponde al instante crítico del caso
+La Figura~\ref{fig:Diagrama} corresponde al instante crítico del caso
 límite. Vence el temporizador del aviso~6, cuya espera calculada fue de
 cero por tratarse de un instante ya transcurrido, y su callback ingresa a
 la cola de macrotareas. El event loop lo traslada a la pila, donde se
 construye el registro y se invoca \texttt{resolve}, lo que encola el
 \texttt{.then} de validación en la cola de microtareas.
 
-Al desocuparse la pila, el event loop vacía primero esa cola: sube
-\texttt{validate}, donde la comparación $497 > 300$ produce el
-\texttt{throw}. La excepción convierte en rechazada la promesa del
+Al desocuparse la pila, el event loop vacía primero esa cola: sube el
+manejador del \texttt{.then}, que ejecuta primero \texttt{register}
+---dejando el aviso~6 en el registro e imprimiéndolo--- y a continuación
+\texttt{validate}, donde la comparación $498 > 300$ produce el
+\texttt{throw}. Ese orden explica por qué el aviso~6 figura en el
+registro truncado a pesar de haber fallado la validación. La excepción convierte en rechazada la promesa del
 eslabón y encola una nueva microtarea para propagar el rechazo, que
 recorre los \texttt{.then} restantes sin encontrar manejador. Ningún
 temporizador nuevo se registra, porque el cuerpo de esos \texttt{.then}
-nunca se ejecuta. El estado final es de pila y colas vacías, con
-\texttt{unhandledRejection} emitido.
+nunca se ejecuta. Las colas quedan vacías y Node.js emite
+\texttt{unhandledRejection}: el observador registrado sube entonces a la
+pila, reporta el registro truncado y termina el proceso.
 
 El diagrama evidencia que la cola de microtareas se vacía por completo
 antes de que el event loop atienda la siguiente macrotarea, y esa
