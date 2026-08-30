@@ -1,0 +1,13 @@
+{
+  "name": "async-notice-simulator",
+  "version": "1.0.0",
+  "description": "Asynchronous notice simulator implemented with nested callbacks, chained promises and async/await",
+  "main": "src/asyncRunner.js",
+  "scripts": {
+    "callbacks": "node src/callbackRunner.js",
+    "promises": "node src/promiseRunner.js",
+    "async": "node src/asyncRunner.js",
+    "edge-case": "node src/edgeCase.js"
+  },
+  "license": "MIT"
+}

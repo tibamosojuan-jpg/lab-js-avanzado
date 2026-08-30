@@ -1,0 +1,609 @@
+%=======================================================================
+%  Laboratorio: JavaScript Avanzado
+%  Informe en formato IEEE
+%  Universidad de San Buenaventura - Facultad de Ingenieria
+%=======================================================================
+\documentclass[conference]{IEEEtran}
+
+\usepackage[spanish,es-tabla,es-noquoting]{babel}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{url}
+\usepackage{textcomp}
+\usepackage{upquote}
+
+\definecolor{codegris}{rgb}{0.4,0.4,0.4}
+\definecolor{codeverde}{rgb}{0,0.5,0.1}
+\definecolor{codeazul}{rgb}{0.1,0.1,0.6}
+
+\lstdefinestyle{js}{
+  language=Java,
+  basicstyle=\ttfamily\scriptsize,
+  keywordstyle=\color{codeazul}\bfseries,
+  commentstyle=\color{codeverde}\itshape,
+  stringstyle=\color{codegris},
+  numbers=left,
+  numberstyle=\tiny\color{codegris},
+  numbersep=5pt,
+  breaklines=true,
+  breakatwhitespace=true,
+  frame=single,
+  tabsize=2,
+  columns=fullflexible,
+  showstringspaces=false,
+  upquote=true,
+  morekeywords={const,let,function,return,await,async,new,Promise,class,
+                setTimeout,reduce,filter,map,find,then,catch,throw,try}
+}
+\lstset{style=js}
+
+\begin{document}
+
+\title{Análisis del modelo de ejecución asincrónico de JavaScript
+mediante un simulador de avisos implementado en tres estilos}
+
+\author{
+\IEEEauthorblockN{Juan Esteban}
+\IEEEauthorblockA{Facultad de Ingeniería\\
+Universidad de San Buenaventura\\
+Bogotá, Colombia}
+}
+
+\maketitle
+
+\begin{abstract}
+Se construyó un simulador de ocho avisos asincrónicos implementado con
+callbacks anidados, promesas encadenadas y \texttt{async/await}. Se
+predijo por escrito el orden de ejecución antes de correr el código, se
+reconcilió la predicción con los tiempos medidos, se procesó el registro
+resultante mediante métodos funcionales de arreglos y se diseñó un caso
+límite basado en una excepción no capturada dentro de una cadena de
+promesas. Los tres estilos resultaron equivalentes en comportamiento. La
+desviación respecto al instante deseado se concentró en los avisos cuyo
+instante ya había transcurrido, que se disparan de inmediato y suenan
+casi al tiempo que el anterior. El caso límite mostró que la ruptura
+silenciosa de una cadena produce un registro truncado que el
+procesamiento posterior consume sin señalar anomalía.
+\end{abstract}
+
+\begin{IEEEkeywords}
+JavaScript, event loop, asincronía, promesas, cola de macrotareas, cola
+de microtareas, programación funcional.
+\end{IEEEkeywords}
+
+%=======================================================================
+\section{Introducción}
+
+JavaScript ejecuta el código de usuario sobre un único hilo. La
+concurrencia no proviene de hilos adicionales sino de la coordinación
+entre la pila de ejecución, las APIs del entorno y dos colas de tareas
+con prioridades distintas. Comprender ese mecanismo es lo que permite
+predecir el orden en que un programa asincrónico produce sus resultados,
+y ese fue el propósito del laboratorio: no escribir código que funcione,
+sino explicar por qué funciona como lo hace.
+
+%=======================================================================
+\section{Objetivos}
+
+\subsection{Objetivo general}
+
+Analizar el modelo de ejecución asincrónico de JavaScript mediante la
+construcción de un simulador de avisos temporizados implementado en tres
+estilos sintácticos, contrastando el comportamiento predicho con el
+comportamiento medido.
+
+\subsection{Objetivos específicos}
+
+\begin{enumerate}
+  \item Implementar un mismo simulador de ocho avisos con callbacks
+        anidados, promesas encadenadas y \texttt{async/await},
+        verificando que los tres produzcan resultados equivalentes.
+  \item Estructurar cada aviso como un objeto con identificador, tipo,
+        instante deseado e instante real, almacenándolos en un registro
+        consultable.
+  \item Predecir por escrito el orden y los tiempos de salida a partir
+        del modelo de pila y colas de tareas, y reconciliar esa
+        predicción con la ejecución.
+  \item Procesar el registro con \texttt{reduce}, \texttt{filter},
+        \texttt{map} y \texttt{find}, justificando cada elección en
+        términos de mutabilidad, retorno y efecto colateral.
+  \item Diseñar un caso límite propio que ponga a prueba el modelo y
+        explicar su efecto sobre el registro y sobre el procesamiento.
+  \item Comparar ventajas y desventajas de los tres estilos y sustentar
+        una recomendación para desarrollo de backend.
+\end{enumerate}
+
+%=======================================================================
+\section{Marco teórico}
+
+\subsection{Modelo de ejecución}
+
+El motor de JavaScript dispone de una \emph{pila de ejecución} donde se
+apilan las llamadas a funciones. Las operaciones diferidas no se ejecutan
+en esa pila: se delegan al entorno, que las devuelve al motor a través de
+dos colas.
+
+La \emph{cola de macrotareas} recibe los callbacks de temporizadores y de
+entrada/salida. La \emph{cola de microtareas} recibe los manejadores de
+promesas resueltas. El \emph{event loop} coordina ambas con una regla de
+prioridad estricta: cuando la pila queda vacía, vacía por completo la
+cola de microtareas y solo entonces toma una única macrotarea. Esa
+asimetría implica que un \texttt{.then} pendiente se ejecuta siempre
+antes que un \texttt{setTimeout} vencido, aunque este se hubiera
+registrado primero.
+
+\subsection{Temporizadores}
+
+La función \texttt{setTimeout} no garantiza que su callback se ejecute en
+el instante solicitado, sino una \emph{espera mínima}: al vencer el
+temporizador el callback ingresa a la cola de macrotareas y permanece
+allí hasta que la pila se desocupe. El retraso resultante es pequeño pero
+sistemático, y se acumula cuando varios temporizadores se encadenan.
+
+\subsection{Los tres estilos}
+
+Un \emph{callback} es una función que se pasa como argumento para ser
+invocada al completarse una operación. Encadenar operaciones exige
+anidarlos, lo que produce la estructura conocida como \emph{callback
+hell}. El manejo de errores sigue el patrón \emph{error-first}, en el que
+el primer parámetro transporta la falla.
+
+Una \emph{promesa} es un objeto que representa un valor futuro y que
+puede estar pendiente, resuelta o rechazada. Resuelve una sola vez. Los
+pasos se conectan con \texttt{.then} y los rechazos se propagan por la
+cadena hasta encontrar un \texttt{.catch}.
+
+\texttt{async/await} es azúcar sintáctico sobre promesas. La palabra
+\texttt{await} suspende la función hasta que la promesa resuelve, sin
+bloquear el hilo, y permite manejar errores con \texttt{try/catch}.
+
+\subsection{Métodos funcionales de arreglos}
+
+Los métodos \texttt{map}, \texttt{filter}, \texttt{reduce} y
+\texttt{find} recorren un arreglo aplicando una función y devuelven una
+estructura nueva sin mutar la original. Se distinguen por su valor de
+retorno: \texttt{map} produce un arreglo del mismo tamaño,
+\texttt{filter} uno de tamaño menor o igual, \texttt{reduce} un valor de
+cualquier tipo y \texttt{find} un único elemento o \texttt{undefined}.
+\texttt{forEach}, en cambio, devuelve \texttt{undefined} y existe
+únicamente para producir efectos colaterales.
+
+%=======================================================================
+\section{Metodología}
+
+\subsection{Modelo de datos}
+
+Cada aviso se registra como un objeto de cinco campos. Los cuatro
+primeros corresponden a lo exigido por el enunciado y el quinto se deriva
+en el momento del registro.
+
+\begin{lstlisting}[caption={Estructura del objeto-aviso}]
+{
+  id:          'notice-1',
+  kind:        'long',
+  scheduledAt: 300,  // instante deseado, ms desde t0
+  firedAt:     306,  // instante medido, ms desde t0
+  drift:       6     // firedAt - scheduledAt
+}
+\end{lstlisting}
+
+Los ocho instantes se fijaron en 300, 120, 120, 500, 505, 50, 800 y
+802~ms. La configuración es deliberada: los avisos 2 y 3 comparten
+instante, los pares 4--5 y 7--8 están separados por pocos milisegundos, y
+el orden de declaración no coincide con el orden ascendente de los
+instantes, lo que garantiza la existencia de avisos ejecutados fuera de
+orden.
+
+\subsection{Cálculo de la espera}
+
+El valor de \texttt{scheduledAt} no se emplea directamente como tiempo de
+espera. Hacerlo convertiría cada instante en una duración y las esperas
+se acumularían, de modo que un aviso programado para los 50~ms terminaría
+sonando varios segundos después. En su lugar se calcula el tiempo
+restante.
+
+\begin{lstlisting}[caption={Cálculo de la espera restante}]
+function delayFor(notice, startedAt) {
+  return Math.max(0,
+    notice.scheduledAt - (Date.now() - startedAt));
+}
+\end{lstlisting}
+
+La operación \texttt{Math.max(0, ...)} produce el comportamiento descrito
+en el enunciado: si el instante ya transcurrió la espera es cero y el
+aviso se dispara de inmediato, sonando casi al tiempo que el anterior.
+
+\subsection{Arquitectura}
+
+El proyecto se organizó en módulos con responsabilidades separadas:
+\texttt{config.js} concentra la definición de los avisos y los umbrales;
+\texttt{notifier.js} calcula la espera, construye los registros y
+programa los temporizadores; \texttt{logger.js} aísla la salida por
+consola; \texttt{analytics.js} contiene el procesamiento funcional; y
+tres módulos independientes implementan cada estilo.
+
+La función que devuelve una promesa no reimplementa el temporizador sino
+que envuelve a la versión basada en callback. Además de evitar
+duplicación, la construcción hace explícito que las promesas no son un
+mecanismo alterno a los callbacks sino una capa edificada sobre ellos.
+
+\begin{lstlisting}[caption={La promesa se construye sobre el callback}]
+function notifyWithPromise(notice, startedAt) {
+  return new Promise((resolve, reject) => {
+    notifyWithCallback(notice, startedAt,
+      (error, record) => {
+        return error ? reject(error) : resolve(record);
+      });
+  });
+}
+\end{lstlisting}
+
+%=======================================================================
+\section{Comparación técnica de los tres estilos}
+
+\subsection{Legibilidad}
+
+La versión con callbacks anidados desplaza el código un nivel hacia la
+derecha por cada aviso. Con ocho avisos la indentación alcanza los ocho
+niveles y el orden de ejecución queda codificado en la estructura de
+llaves, no en la secuencia de lectura. La versión con promesas aplana esa
+estructura: cada eslabón ocupa una línea y el orden de ejecución coincide
+con el orden de lectura. La versión con \texttt{async/await} es la más
+legible, aunque su apariencia secuencial puede inducir a suponer que las
+operaciones bloquean el hilo, cuando en realidad la función se suspende y
+el hilo queda libre.
+
+\subsection{Manejo de errores}
+
+En el estilo de callbacks la comprobación \texttt{if (error) return
+done(error)} se repite en cada nivel, y omitirla en uno solo basta para
+perder el error sin dejar rastro. En promesas un único \texttt{.catch}
+captura cualquier rechazo de la cadena, lo que reduce repetición pero
+introduce el riesgo demostrado en la Sección~VIII: si se omite, el fallo
+no produce mensaje alguno en el flujo normal. En \texttt{async/await} el
+tratamiento recupera la semántica de \texttt{try/catch} y unifica errores
+síncronos y asincrónicos en un mismo bloque.
+
+\subsection{Recomendación técnica}
+
+Para backend con enfoque asincrónico se recomienda \texttt{async/await}
+como estilo predominante: produce el código de menor complejidad
+estructural, unifica el manejo de errores y mantiene interoperabilidad
+plena con las APIs basadas en promesas. La recomendación admite dos
+matices. Los callbacks siguen siendo necesarios para interfaces que
+emiten múltiples veces, caso que las promesas no modelan por resolver una
+sola vez. Y las promesas explícitas resultan preferibles cuando se
+requiere concurrencia mediante combinadores como \texttt{Promise.all}.
+
+%=======================================================================
+\section{Predicción y reconciliación}
+
+\subsection{Predicción}
+
+Antes de ejecutar se registró por escrito la siguiente predicción. El
+orden de salida sería el de declaración, del aviso~1 al~8, y no el orden
+ascendente de los instantes, porque en las tres implementaciones las
+esperas están encadenadas: cada \texttt{setTimeout} se registra
+únicamente cuando el anterior ya disparó. En ningún momento existe más de
+un temporizador pendiente.
+
+Combinando ese encadenamiento con el cálculo de espera se obtiene una
+regla simple de predicción:
+
+\begin{equation}
+firedAt_N \approx \max(scheduledAt_N,\; firedAt_{N-1})
+\end{equation}
+
+Un aviso cuyo instante aún no ha llegado espera lo que le falta y suena
+puntual; uno cuyo instante ya pasó espera cero y suena pegado al
+anterior. Se predijo en consecuencia que solo los avisos 2, 3 y 6
+presentarían desviación apreciable, y que los valores medidos superarían
+a los estimados en algunos milisegundos por la naturaleza de
+\texttt{setTimeout} como espera mínima.
+
+\subsection{Resultados medidos}
+
+\begin{table}[htbp]
+\caption{Instantes de disparo, en milisegundos}
+\label{tab:medidos}
+\centering
+\begin{tabular}{lrrrrr}
+\toprule
+\textbf{Aviso} & \textbf{Deseado} & \textbf{Predicho} & \textbf{Callb.} & \textbf{Prom.} & \textbf{Async}\\
+\midrule
+notice-1 & 300 & 300 & 306 & 305 & 312 \\
+notice-2 & 120 & 300 & 315 & 322 & 328 \\
+notice-3 & 120 & 300 & 318 & 336 & 329 \\
+notice-4 & 500 & 500 & 505 & 503 & 511 \\
+notice-5 & 505 & 505 & 513 & 504 & 527 \\
+notice-6 & 50  & 505 & 521 & 519 & 528 \\
+notice-7 & 800 & 800 & 802 & 802 & 813 \\
+notice-8 & 802 & 802 & 806 & 818 & 814 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Reconciliación}
+
+El orden coincidió exactamente con lo predicho en las tres
+implementaciones. El aviso~6, programado para los 50~ms, apareció en
+sexta posición pasados los 500~ms, lo que confirma que el orden lo
+determina el encadenamiento y no el instante solicitado.
+
+La simultaneidad anticipada por el enunciado se observa con claridad. En
+la versión con callbacks los avisos 1, 2 y 3 aparecieron a los 306, 315 y
+318~ms, separados por tres milisegundos entre sí, y los avisos 4, 5 y 6 a
+los 505, 513 y 521~ms. La causa es que los avisos 2, 3 y 6 tenían
+instantes ya transcurridos y por tanto espera calculada de cero.
+
+La desviación se concentró en esos tres. En la versión con callbacks fue
+de 195, 198 y 471~ms, mientras los cinco restantes se mantuvieron entre 2
+y 8~ms. El sobrecosto residual se debe a que el callback de un
+temporizador vencido debe esperar en la cola de macrotareas hasta que la
+pila se desocupe.
+
+Un detalle merece mención. En la versión con promesas el aviso~5 registró
+una desviación de $-1$~ms, es decir, se disparó un milisegundo antes de
+su instante deseado. Esto no contradice el modelo: el aviso~4 se disparó
+a los 503~ms, la espera calculada para el~5 fue de 2~ms y el temporizador
+venció dentro del mismo milisegundo de muestreo de \texttt{Date.now()},
+cuya resolución es precisamente de un milisegundo. El valor negativo es
+un artefacto de la granularidad de medición, no un adelanto real.
+
+Las tres implementaciones produjeron resultados equivalentes, con
+variaciones de pocos milisegundos atribuibles al ruido del sistema
+operativo, lo que confirma que los tres estilos son formas distintas de
+escribir el mismo comportamiento asincrónico.
+
+Como contraste, si los ocho temporizadores se lanzaran de forma
+concurrente mediante \texttt{Promise.all} todos partirían desde $t_0$, el
+orden sería 6, 2, 3, 1, 4, 5, 7, 8 y la desviación resultaría nula en los
+ocho casos.
+
+%=======================================================================
+\section{Procesamiento funcional del registro}
+
+El procesamiento se encapsuló en la clase \texttt{NoticeAnalyzer}, que
+recibe el arreglo de registros y el umbral en su constructor y expone un
+método por cada análisis. La elección de una clase se justifica porque
+existe estado que compartir: el arreglo y el umbral aplicable. El
+constructor valida además que ambos sean del tipo esperado, concentrando
+la verificación en un solo punto. Al residir en un módulo propio, los
+tres estilos y el caso límite invocan el mismo código sin duplicarlo.
+
+\begin{lstlisting}[caption={Los tres análisis solicitados}]
+averageDrift() {
+  if (this.log.length === 0) return 0;
+
+  const total = this.log.reduce(
+    (sum, record) =>
+      sum + (record.firedAt - record.scheduledAt), 0);
+
+  return total / this.log.length;
+}
+
+idsAboveThreshold() {
+  return this.log
+    .filter((record) => record.drift > this.threshold)
+    .map((record) => record.id);
+}
+
+firstOutOfOrder() {
+  return this.log.find((record, index) =>
+    this.log.slice(0, index).some((earlier) =>
+      earlier.scheduledAt > record.scheduledAt));
+}
+\end{lstlisting}
+
+La latencia promedio obtenida en la versión con \texttt{async/await} fue
+de \textbf{120,63~ms}. El valor no describe a ningún aviso en particular:
+cinco tuvieron desviación menor a 25~ms y tres la tuvieron muy alta, de
+modo que el promedio oculta una distribución bimodal. Esa es
+precisamente la razón por la cual el enunciado solicita además un
+filtrado por umbral.
+
+El umbral se fijó en 100~ms. Las desviaciones se agrupan en dos conjuntos
+claramente separados, uno por debajo de 25~ms y otro por encima de
+195~ms; cualquier valor intermedio los distingue, y 100~ms resulta además
+interpretable como el orden de magnitud a partir del cual un retraso deja
+de ser imperceptible. El resultado fue \texttt{notice-2},
+\texttt{notice-3} y \texttt{notice-6}, exactamente los tres avisos cuyo
+instante ya había transcurrido.
+
+La búsqueda con \texttt{find} devolvió \texttt{notice-2}, programado para
+120~ms y ejecutado en segunda posición a los 328~ms, después de un aviso
+que solicitaba 300~ms.
+
+\subsection{Justificación de los métodos}
+
+Se eligió \texttt{reduce} sobre \texttt{forEach} porque este último
+devuelve \texttt{undefined} y obligaría a declarar un acumulador externo
+y mutarlo en cada iteración, introduciendo estado mutable y efecto
+colateral. La combinación \texttt{filter} más \texttt{map} se prefirió a
+un \texttt{forEach} con \texttt{push} por la misma razón, y además asigna
+una responsabilidad única a cada operación: \texttt{filter} decide qué
+elementos se conservan sin transformarlos y \texttt{map} transforma los
+seleccionados sin descartar ninguno. Se eligió \texttt{find} sobre
+\texttt{filter} porque solo se requería la primera coincidencia y
+\texttt{find} interrumpe el recorrido al encontrarla.
+
+Ninguno de los métodos muta el arreglo original, propiedad relevante
+porque el mismo registro se procesa tres veces con criterios distintos.
+
+%=======================================================================
+\section{Caso límite: excepción no capturada}
+
+\subsection{Diseño}
+
+Se diseñó un escenario en el que una función de validación se ejecuta
+dentro de un \texttt{.then} intermedio y lanza una excepción cuando la
+desviación supera un umbral crítico de 300~ms. La cadena se construyó
+deliberadamente sin \texttt{.catch}.
+
+\begin{lstlisting}[caption={Validador que lanza dentro de la cadena}]
+function validate(record) {
+  if (record.drift > CRITICAL_DRIFT_MS) {
+    throw new Error(
+      'Critical drift on ' + record.id);
+  }
+
+  return record;
+}
+\end{lstlisting}
+
+La elección no es arbitraria: dado el comportamiento demostrado en la
+Sección~VI, existe exactamente un aviso que supera ese umbral, el
+número~6, por ser el de instante más temprano ubicado en sexta posición.
+El caso se dispara así como consecuencia directa del mecanismo ya
+analizado, y lo hace de forma tardía, cuando la mayor parte del registro
+está construida.
+
+\subsection{Predicción y resultado}
+
+Se predijo que los avisos 1 a 5 superarían la validación y que el~6
+quedaría registrado pero lanzaría la excepción. Al producirse el
+\texttt{throw} dentro de un \texttt{.then}, la excepción no se propaga
+como error síncrono sino que convierte en rechazada la promesa de ese
+eslabón; el rechazo recorre la cadena buscando un manejador y, al no
+existir, queda sin capturar. En consecuencia los avisos 7 y 8 nunca
+llegarían a programarse, porque sus llamadas a \texttt{setTimeout}
+residen dentro de \texttt{.then} cuyo cuerpo jamás se ejecuta.
+
+La ejecución confirmó la predicción. La cadena se interrumpió en el
+aviso~6, con una desviación medida de 497~ms sobre el máximo permitido de
+300~ms, y el registro quedó con seis de ocho entradas.
+
+\begin{table}[htbp]
+\caption{Efecto del truncamiento sobre el procesamiento}
+\label{tab:comparacion}
+\centering
+\begin{tabular}{lrr}
+\toprule
+ & \textbf{Normal} & \textbf{Caso límite}\\
+\midrule
+Entradas en el registro & 8 de 8    & 6 de 8    \\
+Latencia promedio       & 120,63~ms & 154,67~ms \\
+Avisos sobre el umbral  & 3         & 3         \\
+Primero fuera de orden  & notice-2  & notice-2  \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Explicación causal}
+
+El procesamiento funcional no emitió error ni advertencia, y el resultado
+es más engañoso de lo que podría suponerse. El filtrado por umbral
+devolvió los mismos tres identificadores que en la corrida completa y la
+búsqueda señaló el mismo aviso. Un observador que comparara únicamente
+esas dos salidas concluiría que ambas ejecuciones fueron equivalentes,
+cuando dos de los ocho avisos nunca ocurrieron.
+
+El único indicio queda en el promedio, que subió porque los dos avisos
+perdidos eran de desviación baja y su ausencia elevó la media. Resulta
+ilustrativo que el truncamiento distorsione el agregado hacia arriba: el
+registro incompleto no solo pierde información, sino que reporta un
+sistema con peor desempeño del real.
+
+Los tres análisis no se degradan por igual. El agregado calculado con
+\texttt{reduce} se distorsiona porque depende del conjunto completo; el
+filtrado y la búsqueda devuelven resultados correctos porque los avisos
+relevantes están en el tramo que sí se ejecutó. La conclusión práctica es
+que la fiabilidad de un análisis frente a datos truncados depende de si
+la métrica es agregada o posicional.
+
+Cabe precisar que se registró un observador
+\texttt{process.on(\textquotesingle{}unhandledRejection\textquotesingle{})}
+con el único fin de inspeccionar el registro antes de la terminación del
+proceso. Sin él, Node.js imprime el rechazo y termina con código de
+salida distinto de cero. El observador no captura el error ni repara la
+cadena: únicamente lo presencia. Como control se ejecutó la misma cadena
+con \texttt{.catch}: el truncamiento es idéntico, pero el proceso
+sobrevive y puede reportar el fallo. El \texttt{.catch} no evita la
+interrupción; convierte un fallo silencioso en uno observable.
+
+%=======================================================================
+\section{Diagrama del modelo de ejecución}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\columnwidth]{diagrama.png}
+\caption{Pila de ejecución, cola de macrotareas y cola de microtareas
+durante la ruptura de la cadena.}
+\label{fig:diagrama}
+\end{figure}
+
+La Figura~\ref{fig:diagrama} corresponde al instante crítico del caso
+límite. Vence el temporizador del aviso~6, cuya espera calculada fue de
+cero por tratarse de un instante ya transcurrido, y su callback ingresa a
+la cola de macrotareas. El event loop lo traslada a la pila, donde se
+construye el registro y se invoca \texttt{resolve}, lo que encola el
+\texttt{.then} de validación en la cola de microtareas.
+
+Al desocuparse la pila, el event loop vacía primero esa cola: sube
+\texttt{validate}, donde la comparación $497 > 300$ produce el
+\texttt{throw}. La excepción convierte en rechazada la promesa del
+eslabón y encola una nueva microtarea para propagar el rechazo, que
+recorre los \texttt{.then} restantes sin encontrar manejador. Ningún
+temporizador nuevo se registra, porque el cuerpo de esos \texttt{.then}
+nunca se ejecuta. El estado final es de pila y colas vacías, con
+\texttt{unhandledRejection} emitido.
+
+El diagrama evidencia que la cola de microtareas se vacía por completo
+antes de que el event loop atienda la siguiente macrotarea, y esa
+prioridad es la razón por la cual la ruptura ocurre antes de que hubiera
+podido programarse el temporizador del aviso~7.
+
+%=======================================================================
+\section{Conclusiones}
+
+El orden de salida de un programa asincrónico no depende del estilo
+sintáctico sino de la estructura de dependencias entre operaciones. Las
+tres implementaciones produjeron resultados equivalentes porque las tres
+encadenan las esperas de la misma forma.
+
+La distinción entre instante y duración resulta determinante al programar
+temporizadores. Emplear el instante deseado como tiempo de espera hace
+que las esperas se acumulen y que ningún aviso suene a su hora; calcular
+el tiempo restante permite que la mayoría sea puntual y concentra la
+desviación en aquellos cuyo instante ya transcurrió.
+
+Los métodos funcionales de arreglos permiten expresar cada análisis con
+intención explícita y sin mutar la estructura original, lo cual resulta
+indispensable cuando un mismo conjunto se procesa varias veces con
+criterios distintos.
+
+El caso límite demostró que el riesgo principal de una cadena sin
+\texttt{.catch} no es la interrupción en sí sino su carácter silencioso.
+Dos de las tres métricas devolvieron resultados idénticos a los de la
+corrida completa, de modo que el truncamiento resultó indetectable salvo
+por una variación en el promedio que por sí sola se habría atribuido con
+facilidad al ruido del sistema.
+
+\begin{thebibliography}{9}
+
+\bibitem{mdn}
+Mozilla Developer Network, ``The event loop,'' MDN Web Docs.
+[En línea]. Disponible en:
+\url{https://developer.mozilla.org/en-US/docs/Web/JavaScript/Event_loop}
+
+\bibitem{ecma}
+Ecma International, \emph{ECMAScript 2024 Language Specification},
+15th ed., Ginebra, Suiza, 2024.
+
+\bibitem{node}
+OpenJS Foundation, ``The Node.js Event Loop, Timers, and
+process.nextTick(),'' Node.js Documentation. [En línea]. Disponible en:
+\url{https://nodejs.org/en/docs/guides/event-loop-timers-and-nexttick/}
+
+\bibitem{flanagan}
+D. Flanagan, \emph{JavaScript: The Definitive Guide}, 7th ed.
+Sebastopol, CA: O'Reilly Media, 2020.
+
+\end{thebibliography}
+
+\end{document}
